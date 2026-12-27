@@ -1,0 +1,40 @@
+# SegMamba-encoder 脑龄基线 —— pod 环境依赖
+#
+# 这个文件**故意不包含** torch、mamba_ssm、causal_conv1d：
+#   - torch 必须按 GPU/驱动先装好指定版本，不能让 pip 自由解析；
+#   - mamba_ssm / causal_conv1d 必须从 SegMamba 仓库源码编译（见 setup_mamba.sh）。
+#
+# 推荐组合（与 SegMamba 论文一致，A6000 / A100 / V100 / 3090 都能用）：
+#   conda create -n seg python=3.10 -y && conda activate seg
+#   pip install torch==2.0.1 torchvision==0.15.2 --index-url https://download.pytorch.org/whl/cu117
+#   pip install -r requirements.txt
+#   bash setup_mamba.sh /path/to/code/SegMamba-main
+#
+# 如果卡是 H100（sm_90）或驱动只允许 CUDA 12：
+#   pip install torch==2.1.2 --index-url https://download.pytorch.org/whl/cu118
+#   （cu117 也能跑在 12.x 驱动上；关键是 nvcc 大版本与 torch 一致）
+#
+# 如果你坚持用本机那套（python 3.11 + torch 2.14 + cu126）：
+#   大概率编译不过 —— mamba 是 2024 年初的代码，报的是 nvcc 的 C++ 错误。
+#   另外它里面还用了 torch.cuda.amp.custom_bwd（新版 torch 已弃用/移除）。
+
+numpy<2            # torch<2.3 与 numpy 2.x 的 C-ABI 不兼容
+scipy>=1.10        # data.py 的 num2vect 回退实现要用（不传 UKBiobank_deep_pretrain 就靠它）
+
+einops>=0.7        # mamba_ssm 硬依赖：selective_scan_interface / mamba_simple / generation 全都 import
+
+# transformers 必须装，而且不能太新：
+#   mamba_ssm/__init__.py -> models/mixer_seq_simple -> utils/hf.py 顶层
+#   `from transformers.utils import WEIGHTS_NAME, CONFIG_NAME`
+#   WEIGHTS_NAME 在 transformers 5.x 已删除；cached_file 的路径也在新版被调整。
+# 4.39.3 是 2024 年初与这份 mamba 同期的版本，最稳。
+transformers==4.39.3
+
+ninja              # CUDA 扩展编译（增量、并行）
+packaging          # 两个 setup.py 都在用
+wheel
+setuptools
+
+# 不需要的（代码里根本没 import）：
+#   SimpleITK —— README §4 提到它是 SFCN 基线在用，本基线全程 .npy，不读 NIfTI
+#   pandas / tqdm / matplotlib / torchvision —— 未使用，csv/json 走标准库

@@ -86,9 +86,22 @@ python train.py --no-extra --epochs 150 --batch-size 4 --workers 8 --amp --seed 
 - A6000 上 150 轮约 60–100 小时；固定 seed 也不保证跨 GPU/驱动逐位一致
 - v16 的验证/测试集为 OpenBHB 与 OpenMind 对应划分的合并，见 `docs/V16_DESIGN.md`
 
+## 历史版本
+
+v1–v15 的代码快照位于 `versions/`（每版只保留代码，已清理内网路径与部署记录）。
+各版本的主要改动、数据口径与运行差异见 [`versions/README.md`](versions/README.md)。v16 为推荐版本，复现请以根目录为准。
+
 ## 许可
 
 - 原创代码：MIT（`LICENSE`）
 - `models/segmamba_encoder.py`：Apache-2.0（`LICENSE-APACHE`，源自 SegMamba，见文件头版权声明）
 - `models/head.py`、`losses.py`、`data.py` 中的部分实现：MIT，源自 UKBiobank_deep_pretrain
 - 详细来源见 `THIRD_PARTY_NOTICES.md`；数据许可不随代码许可改变
+
+## 致谢 / 代码来源
+
+- [SegMamba](https://github.com/ge-xing/SegMamba) — Zhaohu Xing 等，Apache-2.0（源文件版权头为 MONAI Consortium）；`models/segmamba_encoder.py` 修改自其编码器。
+- [UKBiobank_deep_pretrain](https://github.com/ha-ha-ha-han/UKBiobank_deep_pretrain) — Han Peng，MIT；`models/head.py`、`losses.py`、`data.py` 中的部分实现来源于此。
+- 依赖但不随仓库分发：PyTorch、mamba_ssm / causal_conv1d（需从 SegMamba 仓库编译）、numpy、scipy、einops、transformers。
+
+完整版权与许可文本见 `THIRD_PARTY_NOTICES.md`、`LICENSE`、`LICENSE-APACHE`。

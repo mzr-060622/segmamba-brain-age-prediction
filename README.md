@@ -9,11 +9,42 @@
 
 本仓库只有代码，不含影像数据、受试者信息、逐被试预测或模型权重。
 
-## 数据
+## 复现步骤
 
-需自行获取并遵守各数据集的使用协议。
+### 1. 获取代码
 
-**OpenBHB**（CC BY-NC-SA 3.0 + DUA）：train 3227 / internal_test 362 / external_test 395。
+```bash
+git clone https://github.com/mzr-060622/segmamba-brain-age-prediction.git
+cd segmamba-brain-age-prediction
+```
+
+主结果 v16 使用根目录代码；历史版本在 `versions/vN/`，见 [`versions/README.md`](versions/README.md)。
+
+### 2. 安装环境
+
+Python 3.10、torch 2.0.1+cu117、nvcc 11.7、numpy<2、transformers==4.39.3。
+SegMamba 使用 commit `cff35970e0c542ad940b5701267f1ac888298b06`（其 `mamba_ssm` 支持 `bimamba_type="v3"`）。
+
+```bash
+conda create -n brainage python=3.10 -y
+conda activate brainage
+pip install torch==2.0.1 torchvision==0.15.2 --index-url https://download.pytorch.org/whl/cu117
+pip install -r requirements.txt
+
+# 安装 CUDA 11.7（nvcc）并设置 CUDA_HOME 后编译：
+git clone https://github.com/ge-xing/SegMamba.git
+git -C SegMamba checkout cff35970e0c542ad940b5701267f1ac888298b06
+bash setup_mamba.sh /path/to/SegMamba
+```
+
+batch 4 约需 30 GB 显存（实测 A6000 48 GB）。如果报 `unexpected keyword 'bimamba_type'`，说明装成了 pip 官方版，需要按 `setup_mamba.sh` 重新编译。
+
+### 3. 准备数据
+
+仓库不含数据，需自行获取并遵守各数据集的使用协议。
+
+**OpenBHB（必需）**：CC BY-NC-SA 3.0 + DUA，需自行通过 OpenBHB 官方渠道申请/下载。
+train 3227 / internal_test 362 / external_test 395。
 
 ```
 <OPENBHB_ROOT>/
@@ -24,7 +55,7 @@
 
 `val/` 同时包含 internal_test 和 external_test，按 `participants.tsv` 的 `split` 列区分。
 
-**OpenMind 四个子数据集**（v16 合并训练，共 1843 例）：
+**OpenMind 四个子数据集（完整 v16 需要，共 1843 例）**：
 
 | 子数据集 | 有效样本 | 来源 |
 |---|---:|---|
@@ -39,57 +70,58 @@
 └── npy/<npy 相对路径>
 ```
 
-生成 v16 固定划分（种子 20261226）：
+按与 OpenBHB 相同的 CAT12 VBM 流程预处理（1.5 mm，`(121, 145, 121)`）。合并与预处理脚本不在本仓库；没有 OpenMind 数据时可加 `--no-extra` 只跑 OpenBHB。生成 v16 固定划分（种子 20261226）：
 
 ```bash
+export OPENMIND_ROOT=/path/to/OpenMind_merged_4ds
 python tools/make_openmind_split.py "$OPENMIND_ROOT/participants.tsv"
 ```
 
-合并与预处理脚本不在本仓库；没有 OpenMind 数据时加 `--no-extra` 只跑 OpenBHB。
-
-## 环境
-
-Python 3.10、torch 2.0.1+cu117、nvcc 11.7、numpy<2、transformers==4.39.3。
-SegMamba 使用 commit `cff35970e0c542ad940b5701267f1ac888298b06`（其 `mamba_ssm` 支持 `bimamba_type="v3"`）。
-batch 4 约需 30 GB 显存（实测 A6000 48 GB）。
-
-```bash
-conda create -n brainage python=3.10 -y
-conda activate brainage
-pip install torch==2.0.1 torchvision==0.15.2 --index-url https://download.pytorch.org/whl/cu117
-pip install -r requirements.txt
-# 安装 CUDA 11.7（nvcc）后编译：
-git clone https://github.com/ge-xing/SegMamba.git
-git -C SegMamba checkout cff35970e0c542ad940b5701267f1ac888298b06
-bash setup_mamba.sh /path/to/SegMamba
-```
-
-## 运行
+### 4. 自检
 
 ```bash
 export OPENBHB_ROOT=/path/to/OpenBHB/data
-export OPENMIND_ROOT=/path/to/OpenMind_merged_4ds   # v16 合并训练需要
+python smoke_test.py                              # 不需要数据：形状/显存自检
+python preflight.py --skip-data                   # 只查环境
+python preflight.py --data-root "$OPENBHB_ROOT"   # 查环境 + 数据
+```
 
-python smoke_test.py
-python preflight.py --skip-data
+### 5. 训练 v16
 
-# v16（OpenBHB + OpenMind）
+```bash
+# 完整 v16（OpenBHB + OpenMind，需要 openmind_split.json）
 python train.py --epochs 150 --batch-size 4 --workers 8 --amp --seed 0 --out runs/v16
 
-# 仅 OpenBHB
+# 仅 OpenBHB（不需要 OpenMind 和 openmind_split.json）
 python train.py --no-extra --epochs 150 --batch-size 4 --workers 8 --amp --seed 0 --out runs/v16_openbhb
 ```
 
-输出：`best.pt`、`best_smooth.pt`、`last.pt`、`metrics.csv`、`summary.json`、`train.log`。
+产物：`best.pt`、`best_smooth.pt`、`last.pt`、`metrics.csv`、`summary.json`、`train.log`。
 
-- 显存不足：`--batch-size 2` 或 `--patch-size 96`
+- 显存不足：`--batch-size 2` 或 `--patch-size 96`（会改变与标准口径的可比性）
 - A6000 上 150 轮约 60–100 小时；固定 seed 也不保证跨 GPU/驱动逐位一致
 - v16 的验证/测试集为 OpenBHB 与 OpenMind 对应划分的合并，见 `docs/V16_DESIGN.md`
+- 仓库不包含权重；要复现指标需自行训练
+
+### 6. 复现历史版本 v1–v15
+
+```bash
+cd versions/vN
+# 数据目录约定与根目录相同
+python train.py --epochs 150 --batch-size 4 --workers 8 --amp --seed 0 --out runs/vN
+```
+
+版本差异和特殊参数见 [`versions/README.md`](versions/README.md)。要点：
+
+- v2 需加 `--age-alpha 0.5`；
+- v9 默认已是 Adam、lr 1e-4；
+- v12–v14 需要 OpenMind 全部 1843 例，位置为 `DATA_ROOT.parent.parent / "OpenMind_merged_4ds"`（如 `.../data/OpenMind_merged_4ds`）；v14 只在训练结束后在 OpenMind 上评估；
+- v15 需先按 v1 训练得到 `best.pt`，再执行：
+  `python train.py --epochs 50 --batch-size 4 --workers 8 --amp --freeze-encoder-from /path/to/v1_best.pt --out runs/v15`
 
 ## 历史版本
 
-v1–v15 的代码快照位于 `versions/`（每版只保留代码，已清理内网路径与部署记录）。
-各版本的主要改动、数据口径与运行差异见 [`versions/README.md`](versions/README.md)。v16 为推荐版本，复现请以根目录为准。
+v1–v15 的代码快照位于 `versions/`（每版只保留代码，已清理内网路径与部署记录）。各版本的主要改动、数据口径与运行差异见 [`versions/README.md`](versions/README.md)。v16 为推荐版本，复现请以根目录为准。
 
 ## 许可
 
